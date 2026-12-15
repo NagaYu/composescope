@@ -1,0 +1,6 @@
+services:
+  a:
+    image: alpine
+    environment:
+      PORT: 8080
+    command: run --port ${PORT}

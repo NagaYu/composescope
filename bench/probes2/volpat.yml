@@ -1,0 +1,6 @@
+services:
+  a:
+    image: alpine
+    volumes: ["v/x:/data"]
+volumes:
+  v/x: {}

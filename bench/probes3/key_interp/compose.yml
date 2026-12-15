@@ -1,0 +1,14 @@
+services:
+  a:
+    image: busybox
+    environment:
+      ${K}_X: v
+      LIT: "$${K}"
+    labels:
+      ${K}.l: v
+  b:
+    image: busybox
+    environment:
+      - ${K}_Y=w
+    labels:
+      - ${K}.m=w

@@ -1,0 +1,6 @@
+services:
+  a:
+    image: alpine
+    networks: [a/b]
+networks:
+  a/b: {}

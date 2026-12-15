@@ -1,0 +1,7 @@
+services:
+  a:
+    image: alpine
+    labels:
+      x: .inf
+      y: 1.0
+      z: 0o17

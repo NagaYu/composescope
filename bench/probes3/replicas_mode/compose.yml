@@ -1,0 +1,9 @@
+services:
+  a:
+    image: busybox
+    scale: 3
+  g:
+    image: busybox
+    deploy:
+      mode: global
+      replicas: 2

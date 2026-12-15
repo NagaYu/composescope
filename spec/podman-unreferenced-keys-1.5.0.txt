@@ -1,0 +1,5 @@
+compose-spec (compose-go v2.17.0) service keys: 94
+service keys never referenced as a string literal in podman_compose.py 1.5.0:
+['attach', 'blkio_config', 'cgroup', 'cgroup_parent', 'configs', 'cpu_count', 'cpu_percent', 'cpu_period', 'cpu_quota', 'cpu_rt_period', 'cpu_rt_runtime', 'credential_spec', 'develop', 'domainname', 'external_links', 'gpus', 'ipc', 'isolation', 'label_file', 'mem_swappiness', 'memswap_limit', 'models', 'oom_kill_disable', 'oom_score_adj', 'post_start', 'pre_start', 'pre_stop', 'provider', 'pull_refresh_after', 'storage_opt', 'umask', 'use_api_socket', 'uts', 'volumes_from']
+deployment unreferenced: ['endpoint_mode', 'placement', 'restart_policy', 'rollback_config', 'update_config']
+(Phase 3, same criterion as the 1.6.0 list; it reproduces that list exactly when applied to 1.6.0)

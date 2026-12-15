@@ -1,0 +1,4 @@
+services:
+  a:
+    image: alpine
+    container_name: ${UNSET_CN}

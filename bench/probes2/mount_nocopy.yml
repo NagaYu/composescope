@@ -1,0 +1,7 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - v:/data:nocopy
+volumes:
+  v: {}

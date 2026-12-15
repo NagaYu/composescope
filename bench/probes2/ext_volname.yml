@@ -1,0 +1,12 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - v1:/x
+      - v2:/y
+volumes:
+  v1:
+    external:
+      name: realvol
+  v2:
+    external: true

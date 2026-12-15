@@ -1,0 +1,10 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - ./x:/a:z,ro
+      - ./x:/b:Z
+      - ./x:/c:cached
+      - ./x:/d:rw,rshared
+      - ./x:/e:delegated
+      - ./x:/f:U

@@ -1,0 +1,61 @@
+services:
+  s01:
+    image: alpine
+    command: |
+      sh -c "echo a && \
+      echo b"
+  s02:
+    image: alpine
+    command: awk "{print \t}"
+  s03:
+    image: alpine
+    command: echo a && echo b
+  s04:
+    image: alpine
+    command: echo 'a\tb'
+  s05:
+    image: alpine
+    command: echo a\ b
+  s06:
+    image: alpine
+    command: echo a;b
+  s07:
+    image: alpine
+    command: echo a > /tmp/x
+  s08:
+    image: alpine
+    command: echo "a\nb"
+  s09:
+    image: alpine
+    command: echo a#b c
+  s10:
+    image: alpine
+    command: echo `date`
+  s11:
+    image: alpine
+    command: echo "x|y" 'p;q'
+  s12:
+    image: alpine
+    command: echo a|b
+  s13:
+    image: alpine
+    command: echo "a\"b" "c\\d"
+  s14:
+    image: alpine
+    command: echo a\tb a\nb
+  s16:
+    image: alpine
+    command: echo "a
+      b"
+  s17:
+    image: alpine
+    command: sh -c 'a "b" c'
+  s18:
+    image: alpine
+    command: echo a <b
+  s19:
+    image: alpine
+    entrypoint: sh -c "x \t y"
+  s20:
+    image: alpine
+    command: echo "a\\tb"

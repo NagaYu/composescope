@@ -1,0 +1,5 @@
+services:
+  a:
+    image: busybox
+    volumes:
+      - "${U:-${B}}:/data"

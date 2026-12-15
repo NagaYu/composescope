@@ -1,0 +1,9 @@
+services:
+  a:
+    image: busybox
+    labels:
+      plus_colon: "${A:+set}"
+      plus: "${A+set}"
+      nested: "${U:-${B}}"
+      default_brace: "${U:-a}b}"
+      plain: "${A}"

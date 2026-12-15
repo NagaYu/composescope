@@ -1,0 +1,5 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - v:/docker/mongo/db:/data/db

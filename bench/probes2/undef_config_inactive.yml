@@ -1,0 +1,7 @@
+services:
+  a:
+    image: alpine
+  b:
+    image: alpine
+    profiles: [x]
+    configs: [missing]

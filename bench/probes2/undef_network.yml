@@ -1,0 +1,6 @@
+services:
+  a:
+    image: alpine
+    networks: [missing]
+networks:
+  other: {}

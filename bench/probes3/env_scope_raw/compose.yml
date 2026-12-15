@@ -1,0 +1,6 @@
+services:
+  a:
+    image: busybox
+    environment:
+      TZ: ${TZ}
+      X: "${TZ:-utc}"

@@ -1,0 +1,11 @@
+services:
+  a:
+    image: alpine
+  b:
+    profiles: [x]
+    environment:
+      A: b
+  c:
+    image: alpine
+    profiles: [x]
+    depends_on: [nothere]

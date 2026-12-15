@@ -1,0 +1,31 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - ./c1:/x
+      - ./c2:/y
+      - ./c1:/x:ro
+  b:
+    image: alpine
+    volumes:
+      - ./d1:/x
+      - /x
+  c:
+    image: alpine
+    volumes:
+      - ./e1:/x
+      - ./e2:/x/
+  d:
+    image: alpine
+    volumes:
+      - named:/x
+      - ./f1:/x
+  e:
+    image: alpine
+    volumes:
+      - type: bind
+        source: ./g1
+        target: /x
+      - ./g2:/x
+volumes:
+  named: {}

@@ -1,0 +1,5 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - ./a:/b:ro:z

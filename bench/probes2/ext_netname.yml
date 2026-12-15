@@ -1,0 +1,23 @@
+services:
+  a:
+    image: alpine
+    networks: [n1]
+  b:
+    image: alpine
+    networks: [n2]
+  c:
+    image: alpine
+    networks: [n3]
+  d:
+    image: alpine
+    networks:
+      n1: {}
+networks:
+  n1:
+    external:
+      name: nat
+  n2:
+    external: true
+    name: extnamed
+  n3:
+    name: custom

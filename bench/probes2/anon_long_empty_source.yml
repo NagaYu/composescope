@@ -1,0 +1,7 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - type: volume
+        source: ""
+        target: /data

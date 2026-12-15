@@ -1,0 +1,6 @@
+services:
+  a:
+    image: alpine
+    command: echo ${X:-{a} b
+    environment:
+      J: '{"k": "${Y:-v}"}'

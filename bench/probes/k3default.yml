@@ -1,0 +1,8 @@
+services:
+  a:
+    image: alpine:${TAG:-3}
+    environment:
+      TAG: "3"
+      B: ${TAG}
+      C: $$HOME
+      D: ${TAG}-${TAG}

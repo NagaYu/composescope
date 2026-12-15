@@ -1,0 +1,5 @@
+services:
+  a:
+    image: busybox
+    labels:
+      unclosed: "x${A"

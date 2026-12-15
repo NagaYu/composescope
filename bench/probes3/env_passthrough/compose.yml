@@ -1,0 +1,7 @@
+services:
+  a:
+    image: busybox
+    environment:
+      - FOO
+      - PODMAN_BAR
+      - UNSET_ONE

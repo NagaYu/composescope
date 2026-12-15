@@ -1,0 +1,4 @@
+services:
+  a:
+    image: alpine
+    command: x ${DEFAULT_ARGS---enable yes} y

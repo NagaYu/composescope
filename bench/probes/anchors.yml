@@ -1,0 +1,8 @@
+x-env: &env
+  A: yes
+services:
+  a:
+    image: alpine
+    environment:
+      <<: *env
+      B: on

@@ -1,0 +1,9 @@
+services:
+  a:
+    image: alpine
+    ports:
+      - 22:22
+      - 8080:80
+      - "53:53/udp"
+      - 0755
+    user: 1000:1000

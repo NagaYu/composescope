@@ -1,0 +1,95 @@
+{
+ "artefact": {
+  "file": "podman_compose.py",
+  "origin": "PyPI podman-compose 1.3.0 (2025-01-08)",
+  "sha256": "678dc84f5d2bf04d8f1c07aabae93893288ceaf001d3b9020101331e9c9c29c9",
+  "wheel_sha256": "34599a9fd404bb80b587d5dda316d83928d7a33917e8a0adcd07f7aa6c52da4b"
+ },
+ "behaviour": {
+  "bind_source": "realpath",
+  "compose_profiles_env": false,
+  "env_passthrough": "podman_process_env",
+  "interpolation": "var_re",
+  "mapping_keys": "not_interpolated",
+  "project_name": "name_verbatim",
+  "replicas": "deploy_replicas_any_mode",
+  "service_env_scope": "raw"
+ },
+ "default_network": {
+  "compat_flag": "default_net_behavior_compat",
+  "rule": "one top-level network -> that one; else 'default' if declared; else none"
+ },
+ "distribution": [
+  "Debian 13 trixie (stable) podman-compose 1.3.0-1: sources.debian.org podman_compose.py byte-identical, no debian/patches",
+  "Ubuntu 25.10 (questing) podman-compose 1.3.0-1",
+  "GitHub tag v1.3.0 podman_compose.py byte-identical"
+ ],
+ "engine": "podman-compose",
+ "id": "podman-compose@1.3.0",
+ "ignored_deploy_keys": [
+  "restart_policy"
+ ],
+ "ignored_keys_source": "spec/podman-unreferenced-keys-1.3.0.txt",
+ "ignored_paths": [
+  "deploy.resources.reservations.devices"
+ ],
+ "ignored_service_keys": [
+  "attach",
+  "blkio_config",
+  "cgroup",
+  "cgroup_parent",
+  "configs",
+  "cpu_count",
+  "cpu_percent",
+  "cpu_period",
+  "cpu_quota",
+  "cpu_rt_period",
+  "cpu_rt_runtime",
+  "cpuset",
+  "credential_spec",
+  "develop",
+  "domainname",
+  "external_links",
+  "gpus",
+  "ipc",
+  "isolation",
+  "label_file",
+  "mem_swappiness",
+  "memswap_limit",
+  "models",
+  "oom_kill_disable",
+  "oom_score_adj",
+  "pids_limit",
+  "post_start",
+  "pre_start",
+  "pre_stop",
+  "provider",
+  "pull_refresh_after",
+  "scale",
+  "storage_opt",
+  "umask",
+  "use_api_socket",
+  "uts",
+  "volumes_from"
+ ],
+ "interpolation": "podman_compose.var_interpolate (ported: composescope.interp.podman_interpolate)",
+ "naming": {
+  "build_image": "{project}_{service}",
+  "compat_flag": "name_separator_compat",
+  "container": "{project}_{service}_{n}",
+  "separator": "_"
+ },
+ "project_name": "characters outside [-_a-z0-9] removed (no lower-casing of name:); dir name lower-cased first",
+ "source_refs": {
+  "command_split": "podman_compose.py normalize_service: shlex.split before rec_subs",
+  "config_hash": "podman_compose.py: json.dumps of the merged model (dates not serialisable)",
+  "container_dedup": "podman_compose.py: container_by_name = {c['name']: c ...}",
+  "default_network": "podman_compose.py PodmanCompose._parse_compose_file, default_net selection",
+  "env_secret": "podman_compose.py get_secret_args: environment source not supported",
+  "healthcheck": "podman_compose.py: 'CMD-SHELL' takes a single string after it",
+  "interpolation_scope": "podman_compose.py rec_subs (service environment joins the substitution map)",
+  "replicas": "podman_compose.py: deploy.replicas read only when deploy.mode == 'replicated'"
+ },
+ "version": "1.3.0",
+ "yaml": "PyYAML 6.0.x SafeLoader (YAML 1.1), the engine's own loader"
+}

@@ -1,0 +1,28 @@
+services:
+  t1:
+    image: alpine
+    command: echo a 2>/dev/null
+  t2:
+    image: alpine
+    command: echo "" b ''
+  t3:
+    image: alpine
+    command: echo `a b` c
+  t4:
+    image: alpine
+    command: echo $$(a b) c
+  t6:
+    image: alpine
+    command: echo "it's" 'say "hi"'
+  t7:
+    image: alpine
+    command: "echo a\\\nb"
+  t8:
+    image: alpine
+    command: echo $$(a "b c") d
+  t9:
+    image: alpine
+    command: echo ab>c
+  t10:
+    image: alpine
+    command: echo 'a\'

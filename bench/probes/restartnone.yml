@@ -1,0 +1,9 @@
+services:
+  a:
+    image: alpine
+    restart: "no"
+    environment:
+      - A=yes
+      - B
+    labels:
+      - l=true

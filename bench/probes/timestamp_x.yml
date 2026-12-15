@@ -1,0 +1,5 @@
+x-meta:
+  date: 2001-12-14
+services:
+  a:
+    image: alpine

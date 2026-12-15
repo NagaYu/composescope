@@ -1,0 +1,4 @@
+services:
+  a:
+    image: alpine
+    command: echo "(x)" a$$(b)c

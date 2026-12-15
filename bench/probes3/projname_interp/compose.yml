@@ -1,0 +1,4 @@
+name: ${N:-fallback}
+services:
+  a:
+    image: busybox

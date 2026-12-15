@@ -1,0 +1,5 @@
+services:
+  a:
+    image: alpine
+    volumes:
+      - ./x:/data:ro,nocopy

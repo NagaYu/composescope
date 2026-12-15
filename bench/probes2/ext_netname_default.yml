@@ -1,0 +1,7 @@
+services:
+  a:
+    image: alpine
+networks:
+  default:
+    external:
+      name: shared
