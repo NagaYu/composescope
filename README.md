@@ -215,7 +215,7 @@ In GitHub Actions: `uses: NagaYu/composescope-action@v1` (see [its README](https
   pull-request diff (did this pull request add a place where the two tools
   differ?) and organisation-wide scans, with SARIF and JUnit: **US$240 per GitHub
   account for 12 months**, one payment, no automatic renewal, refund within 14
-  days. Licence keys are not on sale yet.
+  days. Buy a licence key: <https://buy.polar.sh/polar_cl_Sz2gzxPTYgcEl4IAnysmVV2ucRYoz9StSqVCm2dSrRz>.
   This is a price for testing demand, not a market price: no public price for a
   comparable cross-tool Compose audit has been found to anchor it.
 - Known gaps: `deploy.mode: global` replica counts are not modelled; YAML
