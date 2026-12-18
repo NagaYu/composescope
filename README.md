@@ -14,7 +14,9 @@ actually has.
 
 This repository is public for evaluation only. It is **All Rights Reserved**: you
 may read it and run it on your own computers to evaluate it, and nothing more (see
-[LICENSE](LICENSE)). The whole project is **available for transfer or licensing**:
+[LICENSE](LICENSE)). To run ComposeScope in CI, use the free
+[ComposeScope GitHub Action](https://github.com/NagaYu/composescope-action), whose own licence permits that,
+commercial use included. The whole project is **available for transfer or licensing**:
 see [Status](#status).
 
 ## What it answers
@@ -202,13 +204,19 @@ python3 -m composescope check path/to/compose.yml --env TAG=1.2 --profile debug
 python3 -s -E -m unittest discover -s tests     # 37 tests (1 skipped without the pinned podman-compose)
 ```
 
+In GitHub Actions: `uses: NagaYu/composescope-action@v1` (see [its README](https://github.com/NagaYu/composescope-action)).
+
 ## Status
 
-- Version 0.4.0 (2026-12-15). The CLI and the packs above are the whole product
-  today. There is no GitHub Action or hosted service yet.
-- Planned commercial form, **provisional**: a free GitHub Action that runs the CLI
-  on pull requests, and a paid CI licence at a placeholder price of US$240 per
-  account per 12 months. The price is not validated: no public price for a
+- Version 0.4.0 (2026-12-15). The CLI, the packs above and the GitHub Action that
+  bundles them are the product. There is no hosted service.
+- Commercial form: the free [GitHub Action](https://github.com/NagaYu/composescope-action) checks every
+  Compose file of a repository and can fail CI. A paid CI licence adds a
+  pull-request diff (did this pull request add a place where the two tools
+  differ?) and organisation-wide scans, with SARIF and JUnit: **US$240 per GitHub
+  account for 12 months**, one payment, no automatic renewal, refund within 14
+  days. Licence keys are not on sale yet.
+  This is a price for testing demand, not a market price: no public price for a
   comparable cross-tool Compose audit has been found to anchor it.
 - Known gaps: `deploy.mode: global` replica counts are not modelled; YAML
   `!reset` / `!override` tags make a file *cannot decide*; one 1.3.0 rule
