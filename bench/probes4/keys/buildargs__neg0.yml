@@ -1,0 +1,6 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        -0: x

@@ -1,0 +1,7 @@
+services:
+  app:
+    image: busybox
+    networks:
+      1.5: {}
+networks:
+  n: {}

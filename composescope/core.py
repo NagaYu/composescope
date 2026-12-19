@@ -4,7 +4,7 @@ Input is data only (file text, declared environment, project directory name,
 active profiles). No file system, network, clock, randomness or engine is used,
 so the same input always yields the same report, byte for byte once rendered.
 """
-import hashlib, json, pathlib
+import hashlib, json, math, pathlib
 
 from . import __version__
 from . import rules as R
@@ -103,6 +103,17 @@ def analyze(text, *, name="compose.yml", env=None, dotenv=None, project_dir="pro
         },
         "assumptions": assumptions,
     }
+    try:
+        return _analyze(report, text, env, declared, dotenv, project_dir, profiles, pk, undecidable)
+    except Exception as e:  # noqa: BLE001  safety net (FUZZ-AUDIT A group)
+        report.update(verdict=UNDECIDABLE, label=LABEL[UNDECIDABLE],
+                      reasons=[f"internal error: {type(e).__name__} (ComposeScope could not finish its analysis)"],
+                      classes={c: {"verdict": UNDECIDABLE} for c in R.classes_for(pk[1])},
+                      findings=[], systematic=[], notes=[])
+        return report
+
+
+def _analyze(report, text, env, declared, dotenv, project_dir, profiles, pk, undecidable):
     doc = load(text)
     if doc.error is None and not isinstance(doc.docker, dict):
         doc.error = "the top level is not a mapping (cannot be read as a compose file)"
@@ -115,10 +126,15 @@ def analyze(text, *, name="compose.yml", env=None, dotenv=None, project_dir="pro
         return report
     ctx = R.Ctx(doc, declared, project_dir, profiles, pk)
     if dotenv is not None:
-        ctx.dotenv_keys = set(denv) - set(env or {})
+        ctx.dotenv_keys = set(parse_dotenv(dotenv)[0]) - set(env or {})
     ctx.undecidable.extend(undecidable)
     for rule in R.ALL_RULES:
-        rule(ctx)
+        try:
+            rule(ctx)
+        except Exception as e:  # noqa: BLE001  safety net (FUZZ-AUDIT A group): never a traceback, never exit 1
+            ctx.undecidable.append(("*", f"internal error in {rule.__name__}: {type(e).__name__} "
+                                         "(ComposeScope could not finish its analysis)"))
+    R.both_engines_reject(ctx)
     findings = sorted(ctx.findings, key=lambda f: (f["line"], f["rule"], f["path"], json.dumps(f["engines"], sort_keys=True, ensure_ascii=False)))
     file_reasons = sorted({r for c, r in ctx.undecidable if c == "*"})
     cls_reasons = {}
@@ -158,8 +174,19 @@ def analyze(text, *, name="compose.yml", env=None, dotenv=None, project_dir="pro
     return report
 
 
+def _finite(v):
+    """Strict JSON (FUZZ-AUDIT A-5): a non-finite float is written as Go prints it."""
+    if isinstance(v, float) and (math.isinf(v) or math.isnan(v)):
+        return "NaN" if math.isnan(v) else ("+Inf" if v > 0 else "-Inf")
+    if isinstance(v, dict):
+        return {k: _finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_finite(x) for x in v]
+    return v
+
+
 def render_json(report):
-    return json.dumps(report, sort_keys=True, ensure_ascii=False, indent=1) + "\n"
+    return json.dumps(_finite(report), sort_keys=True, ensure_ascii=False, indent=1, allow_nan=False) + "\n"
 
 
 def render_text(report):

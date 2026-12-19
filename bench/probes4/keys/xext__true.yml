@@ -1,0 +1,5 @@
+x-foo:
+  true: a
+services:
+  app:
+    image: busybox

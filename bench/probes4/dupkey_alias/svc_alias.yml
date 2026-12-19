@@ -1,0 +1,5 @@
+services:
+  &a app:
+    image: busybox
+  *a:
+    image: alpine

@@ -1,0 +1,5 @@
+&a name: &b proj
+*a: *b
+services:
+  app:
+    image: busybox

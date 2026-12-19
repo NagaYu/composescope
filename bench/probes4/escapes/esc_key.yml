@@ -1,0 +1,4 @@
+services:
+  app:
+    image: busybox
+    labels: {"a\ud800": x}

@@ -129,6 +129,27 @@ the host-port rule gap. Any corrected figure would be measured after the fact, s
 it is not given here. For 1.5.0 the 3 wrong reports are the same `replicas: 0`
 files.
 
+**Detector 0.5.0, measured after the fact.** Version 0.5.0 fixes the defects an
+adversarial fuzz audit found (the audit record is not part of this repository; the
+probes behind the fixes are `bench/probes4/`). It was written after the figures above
+were known, and one of its changes (Docker Compose's own value checks) is what turns
+the host-port miss into a reported difference, so the figures below are **not** a
+pre-registered result; the tables above stay the evaluation of record. Same 444
+files, same engine records; 3 files change per pack (the host-port file, and two
+files both engines reject that are now *no difference* with a note).
+
+| | 1.6.0 | 1.5.0 | 1.3.0 |
+|---|---|---|---|
+| Same bytes on two runs | 444/444 | 444/444 | 444/444 |
+| Files decided | 360/444 = 81.1% | 360/444 = 81.1% | 371/444 = 83.6% |
+| Measured differences that a report explains | 61/63 = 96.8% | 75/78 = 96.2% | 1025/1050 = 97.6% |
+| Reported differences that are real (file × class) | 42/45 = 93.3% (Wilson 95%: 82.1–97.7%) | 48/51 = 94.1% | 147/147 = 100% |
+| Files reported *no difference* that do differ | 1/247 = 0.40% (Wilson 95%: 0.07–2.26%) | 1/243 = 0.41% | 3/175 = 1.71% (Wilson 95%: 0.58–4.92%) |
+
+The 3 wrong reports and the 3 remaining 1.3.0 misses are still the `replicas: 0`
+files; the remaining 1.6.0 / 1.5.0 miss is the environment-dependent case. For
+1.3.0 the miss rate still **does not meet** the < 1% reference threshold.
+
 Why version packs: on the two development samples (357 and 469 files; the version
 rules were written from these, so this is not independent evidence), using the
 1.6.0 rules for a 1.3.0 host reports *no difference* for 42 of 213 and 75 of 263
@@ -160,7 +181,7 @@ whether you can follow it from this repository:
 
 | Reference | Meaning | In this repository |
 |---|---|---|
-| `probe:`, `probe2:`, `probe3:` | A probe file realised by both engines; observations recorded next to it | yes: `bench/probes*/`, `observed*.jsonl` |
+| `probe:`, `probe2:`, `probe3:`, `probe4:` | A probe file realised by both engines; observations recorded next to it | yes: `bench/probes*/`, `observed*.jsonl` (for `probe4:schema/…`, the `.jsonl` records in `bench/probes4/schema/`) |
 | `src:` | A function or location in the pinned upstream source (`podman_compose.py`, or compose-go) | no; the artefacts are identified by sha256 in the packs |
 | `issue:` | A public upstream issue | link only |
 | `pack:` | A field of a pack in `composescope/packs/` | yes |
@@ -176,7 +197,7 @@ be followed from this copy.
 
 What you **can** check from this repository alone:
 
-- the unit tests (`python3 -s -E -m unittest discover -s tests`, 37 tests), which
+- the unit tests (`python3 -s -E -m unittest discover -s tests`, 69 tests), which
   compare the rules with the recorded engine observations on the probes. One test
   is skipped here: it compares a pattern with the pinned podman-compose source,
   which is not included;
@@ -201,15 +222,15 @@ dependency. Run from the repository root:
 python3 -m composescope check path/to/compose.yml
 python3 -m composescope check path/to/compose.yml --podman 1.5.0 --format json
 python3 -m composescope check path/to/compose.yml --env TAG=1.2 --profile debug
-python3 -s -E -m unittest discover -s tests     # 37 tests (1 skipped without the pinned podman-compose)
+python3 -s -E -m unittest discover -s tests     # 69 tests (1 skipped without the pinned podman-compose)
 ```
 
 In GitHub Actions: `uses: NagaYu/composescope-action@v1` (see [its README](https://github.com/NagaYu/composescope-action)).
 
 ## Status
 
-- Version 0.4.0 (2026-12-15). The CLI, the packs above and the GitHub Action that
-  bundles them are the product. There is no hosted service.
+- Version 0.5.0 (2026-12-19; 0.4.0 was 2026-12-15). The CLI, the packs above and
+  the GitHub Action that bundles them are the product. There is no hosted service.
 - Commercial form: the free [GitHub Action](https://github.com/NagaYu/composescope-action) checks every
   Compose file of a repository and can fail CI. A paid CI licence adds a
   pull-request diff (did this pull request add a place where the two tools
@@ -223,9 +244,26 @@ In GitHub Actions: `uses: NagaYu/composescope-action@v1` (see [its README](https
   (`K3.service_env_mount_reject`) also fires on long-syntax binds, where
   podman-compose 1.3.0 accepts the file (one wrong report in the 1.3.0 column
   above); podman-compose 1.0.6, 1.1.0, 1.2.0 and 1.4.x have no pack.
+- Docker Compose's own value checks (0.5.0) are emulated from the bundled
+  compose-spec schema and from measured conversions; values inside volumes, ports,
+  devices, secrets, configs, extends, env_file, label_file, gpus and include are
+  checked only for the measured short forms. Misses the fuzz audit found and 0.5.0
+  does not fix: a service-level `x-podman` that is not a mapping, interpolation
+  errors before `=` (or with no `=`) in list-form `environment` / `labels`
+  entries, `secrets: [{}]`, `external` networks given as a mapping, some port
+  forms (`[::1]:80:80` with 1.6.0, `08` with 1.3.0), an empty project name from an
+  unset variable, a `${X:=d}` mapping key with 1.3.0, and a service without
+  `image` left out by a profile that a variable selects.
 - Licence: All Rights Reserved ([LICENSE](LICENSE)). The repository is public so
   that it can be read and run for evaluation; it grants no right to copy, modify,
   redistribute or use it in production.
+- Third-party file: `composescope/spec/compose-spec.v2.17.0.json` (and the same
+  bytes at `spec/compose-spec.v2.17.0.json`, the path the Docker pack names) is the
+  Compose Specification schema from compose-go v2.17.0 (`schema/compose-spec.json`),
+  Copyright 2020 The Compose Specification Authors, under the Apache License 2.0
+  ([composescope/spec/LICENSE](composescope/spec/LICENSE),
+  [NOTICE](composescope/spec/NOTICE)). The All Rights Reserved licence above does
+  not cover it.
 - **Transfer or licensing of the whole project** (code, packs, measurement harness,
   and the private samples and records) is possible. Contact: through
   https://nagayu-portfolio.nagayu.workers.dev/en only.

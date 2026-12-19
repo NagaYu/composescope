@@ -1,0 +1,7 @@
+services:
+  app:
+    image: busybox
+networks:
+  n:
+    labels:
+      1:20: x

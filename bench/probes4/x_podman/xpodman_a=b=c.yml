@@ -1,0 +1,4 @@
+x-podman: a=b=c
+services:
+  app:
+    image: busybox

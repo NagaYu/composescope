@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+    healthcheck:
+      2001-1-2: x

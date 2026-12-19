@@ -1,0 +1,43 @@
+{"label": "cap_add", "text": "services:\n  app:\n    image: busybox\n    cap_add: [NET_ADMIN, NET_ADMIN]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "cap_drop", "text": "services:\n  app:\n    image: busybox\n    cap_drop: [NET_ADMIN, NET_ADMIN]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "dns_opt", "text": "services:\n  app:\n    image: busybox\n    dns_opt: [a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "group_add", "text": "services:\n  app:\n    image: busybox\n    group_add: [a, a]\n", "docker": "reject:validating F/compose.yml: services.app.group_add items at 0 and 1 are equal", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "security_opt", "text": "services:\n  app:\n    image: busybox\n    security_opt: [a, a]\n", "docker": "reject:validating F/compose.yml: services.app.security_opt items at 0 and 1 are equal", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "volumes", "text": "services:\n  app:\n    image: busybox\n    volumes: ['/a:/b', '/a:/b']\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "volumes_from", "text": "services:\n  app:\n    image: busybox\n    volumes_from: [x, x]\n  x:\n    image: busybox\n", "docker": "reject:validating F/compose.yml: services.app.volumes_from items at 0 and 1 are equal", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "links", "text": "services:\n  app:\n    image: busybox\n    links: [x, x]\n  x:\n    image: busybox\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "external_links", "text": "services:\n  app:\n    image: busybox\n    external_links: [x, x]\n", "docker": "reject:validating F/compose.yml: services.app.external_links items at 0 and 1 are equal", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "ports", "text": "services:\n  app:\n    image: busybox\n    ports: ['80:80', '80:80']\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "expose", "text": "services:\n  app:\n    image: busybox\n    expose: ['80', '80']\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "dns", "text": "services:\n  app:\n    image: busybox\n    dns: [1.1.1.1, 1.1.1.1]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "dns_search", "text": "services:\n  app:\n    image: busybox\n    dns_search: [a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "profiles", "text": "services:\n  app:\n    image: busybox\n    profiles: [a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "tmpfs", "text": "services:\n  app:\n    image: busybox\n    tmpfs: [/t, /t]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "environment", "text": "services:\n  app:\n    image: busybox\n    environment: [A=1, A=1]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "labels", "text": "services:\n  app:\n    image: busybox\n    labels: [a=b, a=b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "annotations", "text": "services:\n  app:\n    image: busybox\n    annotations: [a=b, a=b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "sysctls", "text": "services:\n  app:\n    image: busybox\n    sysctls: [a=b, a=b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "extra_hosts", "text": "services:\n  app:\n    image: busybox\n    extra_hosts: ['a=1.1.1.1', 'a=1.1.1.1']\n", "docker": "reject:validating F/compose.yml: services.app.extra_hosts must be a mapping", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "build.args", "text": "services:\n  app:\n    image: busybox\n    build:\n      context: .\n      args: [a=b, a=b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "build.labels", "text": "services:\n  app:\n    image: busybox\n    build:\n      context: .\n      labels: [a=b, a=b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "build.cache_from", "text": "services:\n  app:\n    image: busybox\n    build:\n      context: .\n      cache_from: [a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "build.tags", "text": "services:\n  app:\n    image: busybox\n    build:\n      context: .\n      tags: [a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "build.platforms", "text": "services:\n  app:\n    image: busybox\n    build:\n      context: .\n      platforms: [linux/amd64, linux/amd64]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "build.extra_hosts", "text": "services:\n  app:\n    image: busybox\n    build:\n      context: .\n      extra_hosts: ['a=1.1.1.1', 'a=1.1.1.1']\n", "docker": "reject:validating F/compose.yml: services.app.build.extra_hosts must be a mapping", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "device_cgroup_rules", "text": "services:\n  app:\n    image: busybox\n    device_cgroup_rules: ['c 1:3 mr', 'c 1:3 mr']\n", "docker": "reject:validating F/compose.yml: services.app.device_cgroup_rules items at 0 and 1 are equal", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "deploy.placement.constraints", "text": "services:\n  app:\n    image: busybox\n    deploy:\n      placement:\n        constraints: [a==b, a==b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "deploy.labels", "text": "services:\n  app:\n    image: busybox\n    deploy:\n      labels: [a=b, a=b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "aliases", "text": "services:\n  app:\n    image: busybox\n    networks:\n      n:\n        aliases: [a, a]\nnetworks:\n  n: {}\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "networks_list", "text": "services:\n  app:\n    image: busybox\n    networks: [n, n]\nnetworks:\n  n: {}\n", "docker": "reject:validating F/compose.yml: services.app.networks items at 0 and 1 are equal", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "depends_on", "text": "services:\n  app:\n    image: busybox\n    depends_on: [x, x]\n  x:\n    image: busybox\n", "docker": "reject:validating F/compose.yml: services.app.depends_on items at 0 and 1 are equal", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "entrypoint", "text": "services:\n  app:\n    image: busybox\n    entrypoint: [a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "command", "text": "services:\n  app:\n    image: busybox\n    command: [a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "env_file", "text": "services:\n  app:\n    image: busybox\n    env_file: [a.env, a.env]\n", "docker": "reject:env file F/a.env not found: stat F/a.env: no such file or directory", "p1.6.0": "svcerr:ValueError: Env file at F/a.env does not exist", "p1.5.0": "svcerr:ValueError: Env file at F/a.env does not exist", "p1.3.0": "svcerr:ValueError: Env file at F/a.env does not exist"}
+{"label": "secrets", "text": "services:\n  app:\n    image: busybox\n    secrets: [s, s]\nsecrets:\n  s:\n    file: ./s\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "configs", "text": "services:\n  app:\n    image: busybox\n    configs: [c, c]\nconfigs:\n  c:\n    file: ./c\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "healthcheck.test", "text": "services:\n  app:\n    image: busybox\n    healthcheck:\n      test: [CMD, a, a]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "net.labels", "text": "services:\n  app:\n    image: busybox\nnetworks:\n  n:\n    labels: [a=b, a=b]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "vol.labels", "text": "services:\n  app:\n    image: busybox\nvolumes:\n  v:\n    labels: [a=b, a=b]\n", "docker": "reject:validating F/compose.yml: volumes.v.labels must be a mapping", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "ulimits_none", "text": "services:\n  app:\n    image: busybox\n    ulimits:\n      nofile: 1\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "gpus", "text": "services:\n  app:\n    image: busybox\n    gpus: [{driver: a}, {driver: a}]\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}
+{"label": "devices", "text": "services:\n  app:\n    image: busybox\n    devices: ['/dev/a:/dev/a', '/dev/a:/dev/a']\n", "docker": "ok", "p1.6.0": "ok", "p1.5.0": "ok", "p1.3.0": "ok"}

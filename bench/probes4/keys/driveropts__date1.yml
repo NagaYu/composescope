@@ -1,0 +1,8 @@
+services:
+  app:
+    image: busybox
+    networks: [n]
+networks:
+  n:
+    driver_opts:
+      2001-1-2: x

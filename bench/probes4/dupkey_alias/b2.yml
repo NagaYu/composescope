@@ -1,0 +1,5 @@
+services:
+  &k a:
+    image: busybox
+  *k :
+    image: alpine

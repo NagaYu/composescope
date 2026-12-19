@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+configs:
+  2001-12-14: {file: ./x}

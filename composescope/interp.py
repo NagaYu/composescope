@@ -39,6 +39,10 @@ def podman_interpolate(value, env, _unset=None):
             i += 1
             continue
         la = chars[i + 1]
+        if la == "{" and i + 2 >= n:
+            # tokenize() leaves in_brace set when `${` are the last two characters and
+            # drops them without an error (FUZZ-AUDIT C-1; podman_compose.py 1.6.0 l. 410-446)
+            break
         if la == "{":
             j = i + 2
             level = 1

@@ -1,0 +1,3 @@
+services:
+  -0:
+    image: busybox

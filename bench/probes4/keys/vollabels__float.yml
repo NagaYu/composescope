@@ -1,0 +1,7 @@
+services:
+  app:
+    image: busybox
+volumes:
+  v:
+    labels:
+      1.5: x

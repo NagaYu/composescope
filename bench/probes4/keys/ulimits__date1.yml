@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+    ulimits:
+      2001-1-2: 5

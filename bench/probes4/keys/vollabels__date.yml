@@ -1,0 +1,7 @@
+services:
+  app:
+    image: busybox
+volumes:
+  v:
+    labels:
+      2001-12-14: x

@@ -1,0 +1,6 @@
+services:
+  app:
+    image: busybox
+    deploy:
+      labels:
+        1:20: x

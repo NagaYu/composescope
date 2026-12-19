@@ -52,6 +52,22 @@ REJECT = {
     # Phase 3
     "V11.podman_regex_interpolation_reject": ("podman", r"could not parse mount|unknown mount option|not defined in top level"),
     "K3.service_env_mount_reject": ("podman", r"could not parse mount|unknown mount option"),
+    # 0.5.0 (FUZZ-AUDIT fixes; evidence bench/probes4)
+    "V13.podman_nesting_depth": ("podman", r"RecursionError|maximum recursion depth"),
+    "V12.mapping_key_interpolation_reject": ("podman", r"Invalid interpolation|required variable|closing brace|"
+                                                       r"Invalid variable interpolation"),
+    "V14.x_podman_type": ("podman", r"has no attribute '(items|get)'"),
+    "V15.empty_file": ("docker", r"empty compose file"),
+    "V16.yaml_unicode_escape": ("docker", r"invalid Unicode character escape"),
+    "V17.non_string_key": ("docker", r"non-string key"),
+    "V18.schema_value": ("docker", r"validating |failed to cast|time: |invalid size|invalid suffix|invalid hostPort|"
+                                   r"invalid containerPort|invalid proto|invalid IP address|invalid ranges|"
+                                   r"no port specified|missing a target port|missing IP|unconvertible|"
+                                   r"unexpected value type|cannot parse value|mem_swappiness|greater than or equal|"
+                                   r"must start either|strconv\.|invalid boolean|invalid type|unexpected type|"
+                                   r"must be a|expected a map|unsupported"),
+    "V19.name_key_twice": ("docker", r"already set"),
+    "K1.podman_type_reject": ("podman", r"TypeError|AttributeError|not iterable"),
 }
 # Docker rejections caused by a variable unset in the declared environment
 # (Phase 2: empty container_name and empty sizes added, sealed-1 S0112 ... S0303)
@@ -62,6 +78,7 @@ SERVICE_ERROR = {
     # environment-sourced secret as 'unparsable secret'
     "V5.cmd_shell_list": r"CMD[-_]SHELL' takes a single string",
     "V6.environment_secret": r"uses environment source|unparsable secret",
+    "K1.scalar_command": r"not iterable",   # 0.5.0
 }
 
 

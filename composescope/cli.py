@@ -56,4 +56,7 @@ def main(argv=None):
     rep = analyze(text, name=path.name, env=env, dotenv=dotenv, project_dir=project_dir,
                   profiles=tuple(a.profile), podman=a.podman)
     sys.stdout.write(render_json(rep) if a.format == "json" else render_text(rep))
+    for r in rep["reasons"]:
+        if r.startswith("internal error"):
+            print(f"composescope: {r}; reported as cannot decide", file=sys.stderr)
     return EXIT[rep["verdict"]]

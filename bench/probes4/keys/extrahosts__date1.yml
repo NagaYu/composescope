@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+    extra_hosts:
+      2001-1-2: 1.2.3.4

@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+    depends_on:
+      On: {condition: service_started}

@@ -1,0 +1,6 @@
+services:
+  app:
+    image: busybox
+    environment:
+      1: x
+      A: y

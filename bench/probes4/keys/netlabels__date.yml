@@ -1,0 +1,7 @@
+services:
+  app:
+    image: busybox
+networks:
+  n:
+    labels:
+      2001-12-14: x

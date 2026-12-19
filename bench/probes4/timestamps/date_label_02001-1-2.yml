@@ -1,0 +1,4 @@
+services:
+  app:
+    image: busybox
+    labels: {L: 02001-1-2}

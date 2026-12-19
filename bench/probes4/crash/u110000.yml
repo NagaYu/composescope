@@ -1,0 +1,3 @@
+services:
+  s:
+    image: "busybox\U00110000"

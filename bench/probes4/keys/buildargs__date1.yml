@@ -1,0 +1,6 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        2001-1-2: x

@@ -9,7 +9,7 @@
 Both views are built from the same PyYAML node graph, so anchors, aliases and
 merge keys are resolved once. Line numbers are kept per path for attribution.
 """
-import math, re
+import datetime, math, re
 from dataclasses import dataclass, field
 
 import yaml
@@ -33,13 +33,22 @@ class Doc:
     timestamps: list = field(default_factory=list)  # [(path, text)] PyYAML datetime values
     nonfinite: list = field(default_factory=list)   # [(path, text)] docker-view inf/nan floats
     custom_tags: list = field(default_factory=list)
+    # 0.5.0 (fuzz fixes)
+    depth: int = 0               # deepest node (root = 1), counted from the event stream
+    nonstr_keys: list = field(default_factory=list)  # [(path, line, text, docker value, podman value)] keys go-yaml does not read as strings
+    typed_keys: list = field(default_factory=list)   # [(path, line, text, podman value)] string for go-yaml, another type for PyYAML
+    bad_escapes: list = field(default_factory=list)  # [(path, line)] \u escapes in the surrogate range (go-yaml rejects)
+    alias_dups: list = field(default_factory=list)   # [(path, line)] a key set a second time through an alias
 
 
 # ---- go-yaml v3 plain scalar resolution --------------------------------------
 _V3_FLOAT = re.compile(r"^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$")
+# go-yaml v3 allowedTimestampFormats: "2006-1-2T15:4:5.999999999Z07:00" (also lower-case t),
+# "2006-1-2 15:4:5.999999999" (no zone) and "2006-1-2"; time.Parse checks the ranges.
 _V3_TS = [
     re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$"),
-    re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})[Tt ](\d{1,2}):(\d{1,2}):(\d{1,2})(\.\d+)?(Z|[-+]\d{2}:\d{2})?$"),
+    re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})[Tt](\d{1,2}):(\d{1,2}):(\d{1,2})(\.\d+)?(Z|[-+]\d{2}:\d{2})$"),
+    re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{1,2}):(\d{1,2})(\.\d+)?()$"),
 ]
 _NULLS = {"", "~", "null", "Null", "NULL"}
 _TRUE = {"true", "True", "TRUE"}
@@ -84,8 +93,27 @@ def _go_parse_int(s):
     return None
 
 
+def _go_timestamp(text):
+    """go-yaml v3 parseTimestamp: one of the allowed layouts and a valid date and time."""
+    for rx in _V3_TS:
+        m = rx.match(text)
+        if not m:
+            continue
+        g = m.groups()
+        try:
+            datetime.date(int(g[0]), int(g[1]), int(g[2]))
+        except ValueError:
+            return False
+        if len(g) > 3 and not (int(g[3]) < 24 and int(g[4]) < 60 and int(g[5]) < 60):
+            return False
+        return True
+    return False
+
+
 def docker_resolve(text):
     """Value go-yaml v3 gives a plain scalar when decoding into interface{}."""
+    if text in ("-0", "-0.0"):
+        return -0.0   # go-yaml v3 resolveMap: negativeZero (bench/probes4)
     if text in _NULLS:
         return None
     if text in _TRUE:
@@ -100,24 +128,21 @@ def docker_resolve(text):
         return math.nan
     c = text[0]
     if c in "+-0123456789":
-        for rx in _V3_TS:
-            if rx.match(text):
-                return Timestamp(text)
+        if _go_timestamp(text):
+            return Timestamp(text)
         plain = text.replace("_", "")
         v = _go_parse_int(plain)
         if v is not None:
             return v
         if _V3_FLOAT.match(plain):
-            try:
-                return float(plain)
-            except ValueError:
-                pass
+            f = float(plain)
+            # strconv.ParseFloat returns a range error on overflow; go-yaml then keeps
+            # the scalar as a string (FUZZ-AUDIT B-1)
+            return text if math.isinf(f) else f
     elif c == ".":
-        try:
-            if _V3_FLOAT.match(text):
-                return float(text)
-        except ValueError:
-            pass
+        if _V3_FLOAT.match(text):
+            f = float(text)
+            return text if math.isinf(f) else f
     return text
 
 
@@ -169,11 +194,25 @@ def go_float(f):
 
 
 def go_time_string(text):
+    """time.Time.String() of a go-yaml timestamp (probe typing.yml; probe4: timestamps).
+    None when it depends on the host: an explicit offset such as +09:00 is printed with
+    the local zone's name when the host's zone has that offset (time.Parse)."""
     m = _V3_TS[0].match(text)
     if m:
         y, mo, d = (int(x) for x in m.groups())
         return f"{y:04d}-{mo:02d}-{d:02d} 00:00:00 +0000 UTC"
-    return None  # other timestamp forms: not modelled (caller treats as unknown)
+    for rx in _V3_TS[1:]:
+        m = rx.match(text)
+        if not m:
+            continue
+        y, mo, d, hh, mi, ss = (int(x) for x in m.groups()[:6])
+        frac, zone = m.group(7) or "", m.group(8)
+        if zone not in ("", "Z") or len(frac) > 10:
+            return None
+        frac = frac.rstrip("0")
+        frac = "" if frac == "." else frac
+        return f"{y:04d}-{mo:02d}-{d:02d} {hh:02d}:{mi:02d}:{ss:02d}{frac} +0000 UTC"
+    return None
 
 
 def py_string(v):
@@ -184,25 +223,83 @@ def py_string(v):
 
 
 # ---- view construction --------------------------------------------------------
+# Nesting (FUZZ-AUDIT A-2, bench/probes4/depth): PyYAML composes recursively, and
+# podman-compose 1.3.0 / 1.5.0 / 1.6.0 fail with RecursionError from node depth 330
+# (329 loads); Docker Compose reads up to depth 10000. ComposeScope's own analysis is
+# recursive too, so it reads files up to SAFE_DEPTH only.
+PODMAN_DEPTH_FAIL = 330
+DEPTH_UNSURE = 320      # 320..339: near podman's limit (it depends on podman-compose's call stack)
+DEPTH_REJECT = 340
+SAFE_DEPTH = 400
+
+
+class _Unreadable(Exception):
+    pass
+
+
+def _scan_events(text):
+    """One pass over the event stream, without recursion: the deepest node (root = 1)
+    and the mapping keys written as aliases. go-yaml v3 compares keys by (node kind,
+    value), and an alias node's value is the anchor name, so `*k` never duplicates the
+    key `&k a` (FUZZ-AUDIT B-2, probe4: dupkey_alias). Keys are identified by the start
+    index of their mapping and their position in it."""
+    deepest = 0
+    stack = []          # [is_mapping, start index, children so far]
+    alias_keys = {}
+    for ev in yaml.parse(text, Loader=yaml.SafeLoader):
+        if isinstance(ev, (yaml.MappingStartEvent, yaml.SequenceStartEvent)):
+            stack.append([isinstance(ev, yaml.MappingStartEvent), ev.start_mark.index, 0])
+            deepest = max(deepest, len(stack))
+        elif isinstance(ev, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
+            stack.pop()
+            if stack:
+                stack[-1][2] += 1
+        elif isinstance(ev, (yaml.ScalarEvent, yaml.AliasEvent)):
+            deepest = max(deepest, len(stack) + 1)
+            if stack:
+                top = stack[-1]
+                if isinstance(ev, yaml.AliasEvent) and top[0] and top[2] % 2 == 0:
+                    alias_keys[(top[1], top[2] // 2)] = ev.anchor
+                top[2] += 1
+    return deepest, alias_keys
+
+
 class _Builder:
-    def __init__(self):
+    def __init__(self, alias_keys=None):
         self.lines = {}
         self.dups = []
         self.nonfinite = []
         self.custom = []
         self.memo = {}
+        self.alias_keys = alias_keys or {}
+        self.nonstr_keys = []
+        self.typed_keys = []   # [(path, line, text, podman value)] go-yaml: string; PyYAML: another type
+        self.bad_escapes = []
+        self.alias_dups = []
+        self._resolver = yaml.SafeLoader("")
+        self.open = set()      # collection nodes being built (a revisit is a cycle)
 
     def build(self, node, path):
+        """One Python frame per level (the depth limits above count on it)."""
+        if len(path) >= SAFE_DEPTH:
+            raise _Unreadable(f"nesting through aliases deeper than {SAFE_DEPTH} levels "
+                              "(ComposeScope does not analyse such files)")
         self.lines.setdefault(path, node.start_mark.line + 1)
         if isinstance(node, yaml.ScalarNode):
             return self.scalar(node, path)
+        if id(node) in self.open:
+            # go-yaml: "cycle detected"; podman-compose: RecursionError (probe4: alias_cycle)
+            raise _Unreadable("a node contains itself through an alias (both engines reject the file)")
+        self.open.add(id(node))
         if isinstance(node, yaml.SequenceNode):
-            return [self.build(v, path + (i,)) for i, v in enumerate(node.value)]
+            out = [self.build(v, path + (i,)) for i, v in enumerate(node.value)]
+            self.open.discard(id(node))
+            return out
         if isinstance(node, yaml.MappingNode):
             out = {}
             merged = {}
             seen = set()
-            for k, v in node.value:
+            for idx, (k, v) in enumerate(node.value):
                 if isinstance(k, yaml.ScalarNode) and k.tag == MERGE:
                     srcs = v.value if isinstance(v, yaml.SequenceNode) else [v]
                     for s in srcs:
@@ -212,20 +309,48 @@ class _Builder:
                                 merged.setdefault(mk, mv)
                     continue
                 key = k.value if isinstance(k, yaml.ScalarNode) else repr(self.build(k, path))
-                if key in seen:
+                alias = self.alias_keys.get((node.start_mark.index, idx))
+                ident = ("alias", alias) if alias is not None else (type(k).__name__, k.value if isinstance(k, yaml.ScalarNode) else "")
+                if ident in seen:
                     self.dups.append((path + (key,), k.start_mark.line + 1))
-                seen.add(key)
+                elif key in out and isinstance(k, yaml.ScalarNode):
+                    # the same key again through an alias: go-yaml keeps the last value
+                    self.alias_dups.append((path + (key,), k.start_mark.line + 1))
+                    self._drop_under(path + (key,))
+                seen.add(ident)
+                if isinstance(k, yaml.ScalarNode):
+                    if k.style == '"' and _has_surrogate(k.value):
+                        self.bad_escapes.append((path + (key,), k.start_mark.line + 1))
+                    if k.style is None and k.tag != MERGE and not (k.tag and not k.tag.startswith("tag:yaml.org,2002:")):
+                        dv = docker_resolve(k.value)
+                        pv = _py_plain(self._resolver, k.value)
+                        if not isinstance(dv, str) or isinstance(dv, Timestamp):
+                            self.nonstr_keys.append((path + (key,), k.start_mark.line + 1, k.value, dv, pv))
+                        elif not isinstance(pv, str):
+                            self.typed_keys.append((path + (key,), k.start_mark.line + 1, k.value, pv))
                 out[key] = self.build(v, path + (key,))
             for mk, mv in merged.items():
                 out.setdefault(mk, mv)
+            self.open.discard(id(node))
             return out
         return None
+
+    def _drop_under(self, p):
+        """The value at p is replaced (a key set again through an alias): what was recorded inside
+        the old value is gone for both engines, except what go-yaml finds while it parses or
+        decodes (bad escapes, duplicate keys: kept)."""
+        n = len(p)
+        self.nonfinite = [r for r in self.nonfinite if r[0][:n] != p]
+        self.nonstr_keys = [r for r in self.nonstr_keys if r[0][:n] != p]
+        self.typed_keys = [r for r in self.typed_keys if r[0][:n] != p]
 
     def scalar(self, node, path):
         if node.tag and not node.tag.startswith("tag:yaml.org,2002:"):
             self.custom.append((path, node.tag))
             return node.value
         if node.style is not None:  # quoted or block scalar: a string for both
+            if node.style == '"' and _has_surrogate(node.value):
+                self.bad_escapes.append((path, node.start_mark.line + 1))
             return node.value
         # Plain scalar. (An explicit "!!str" tag on a plain scalar is not told apart
         # from an implicit one; such files are rare and the gap is documented.)
@@ -235,14 +360,34 @@ class _Builder:
         return v
 
 
+_UNSET = object()
+
+
+def _py_plain(resolver, text):
+    """The value PyYAML's SafeLoader gives a plain scalar (YAML 1.1 implicit types);
+    _UNSET when it cannot construct one (e.g. the date 2023-13-45)."""
+    tag = resolver.resolve(yaml.ScalarNode, text, (True, False))
+    if tag == STR:
+        return text
+    try:
+        return yaml.safe_load(text)
+    except Exception:  # noqa: BLE001
+        return _UNSET
+
+
+def _has_surrogate(s):
+    r"""go-yaml rejects a \u / \U escape in D800..DFFF ("found invalid Unicode character
+    escape code"); PyYAML keeps the lone surrogate. Text read from the file cannot hold
+    a surrogate otherwise (FUZZ-AUDIT C-10, probe4: escapes)."""
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in s)
+
+
 def _find_timestamps(value, path, out):
-    import datetime
     if isinstance(value, (datetime.date, datetime.datetime)):
         out.append((path, str(value)))
     elif isinstance(value, dict):
         for k, v in value.items():
-            if isinstance(k, (datetime.date, datetime.datetime)):
-                out.append((path + (str(k),), str(k)))
+            # a date as a mapping key: the non-string-key rule (FUZZ-AUDIT B-3)
             _find_timestamps(v, path + (str(k),), out)
     elif isinstance(value, list):
         for i, v in enumerate(value):
@@ -252,18 +397,40 @@ def _find_timestamps(value, path, out):
 def load(text):
     doc = Doc()
     try:
+        doc.depth, alias_keys = _scan_events(text)
+    except yaml.YAMLError as e:
+        doc.error = "YAML: " + str(e).splitlines()[0]
+        return doc
+    except Exception as e:  # noqa: BLE001  e.g. ValueError from chr() for \U00110000
+        doc.error = f"YAML: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
+        return doc
+    if doc.depth >= SAFE_DEPTH:
+        doc.error = (f"nesting depth {doc.depth}: podman-compose fails at load (RecursionError from depth "
+                     f"{PODMAN_DEPTH_FAIL}); ComposeScope does not analyse files nested {SAFE_DEPTH} levels or "
+                     "more, so what Docker Compose does with it is not decided")
+        return doc
+    try:
         nodes = list(yaml.compose_all(text, Loader=yaml.SafeLoader))
     except yaml.YAMLError as e:
         doc.error = "YAML: " + str(e).splitlines()[0]
+        return doc
+    except Exception as e:  # noqa: BLE001
+        doc.error = f"YAML: {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
         return doc
     nodes = [n for n in nodes if n is not None]
     if len(nodes) != 1:
         doc.error = "YAML: expected exactly one document, found %d" % len(nodes)
         return doc
     node = nodes[0]
-    b = _Builder()
-    doc.docker = b.build(node, ())
+    b = _Builder(alias_keys)
+    try:
+        doc.docker = b.build(node, ())
+    except _Unreadable as e:
+        doc.error = "YAML: " + str(e)
+        return doc
     doc.lines, doc.dup_keys, doc.nonfinite, doc.custom_tags = b.lines, b.dups, b.nonfinite, b.custom
+    doc.nonstr_keys, doc.typed_keys, doc.bad_escapes = b.nonstr_keys, b.typed_keys, b.bad_escapes
+    doc.alias_dups = b.alias_dups
     try:
         doc.podman = yaml.load(text, Loader=yaml.SafeLoader)  # noqa: S506 (SafeLoader)
     except yaml.YAMLError as e:
@@ -271,5 +438,8 @@ def load(text):
     except Exception as e:  # noqa: BLE001  e.g. unhashable key
         doc.podman_error = f"{type(e).__name__}: {e}"
     if doc.podman is not None:
-        _find_timestamps(doc.podman, (), doc.timestamps)
+        try:
+            _find_timestamps(doc.podman, (), doc.timestamps)
+        except RecursionError:
+            doc.error = "YAML: nesting through aliases too deep to analyse"
     return doc

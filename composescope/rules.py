@@ -5,11 +5,13 @@ A finding says what each engine realises at one place in the file; it never
 says which engine is right. RULES records, per rule, its class, the effect, the
 evidence it rests on, and the realised facet the bench oracle can check.
 """
-import hashlib, posixpath, re, shlex
+import datetime, hashlib, json, posixpath, re, shlex
 
 from . import interp as I
+from . import schema as SCHEMA
 from .shellwords import SplitError, go_shellwords, py_shlex
-from .yamlio import Timestamp, go_string, py_string
+from .yamlio import (DEPTH_REJECT, DEPTH_UNSURE, PODMAN_DEPTH_FAIL, Timestamp, go_string, go_time_string,
+                     py_string)
 
 D_ID = "docker-compose@5.8.1"
 P_ID = "podman-compose@1.6.0"
@@ -71,6 +73,20 @@ RULES = {
                                                      "issue:getsentry/self-hosted#4356"], "service_set"),
     "V10.undefined_config_secret": ("V", "docker_rejects", ["probe2:undef_config.yml", "probe2:undef_secret.yml", "probe2:undef_secret_long.yml", "probe2:undef_config_inactive.yml", "private-sample:1 file"],
                                     "accept"),
+    # 0.5.0: rules for the defects of the adversarial fuzz audit (FUZZ-AUDIT.md); evidence in bench/probes4
+    "V13.podman_nesting_depth": ("V", "podman_rejects", ["probe4:depth"], "accept"),
+    "V12.mapping_key_interpolation_reject": ("V", "podman_rejects", ["probe4:key_interp_error", "src:rec_subs keys"], "accept"),
+    "V14.x_podman_type": ("V", "podman_rejects", ["probe4:x_podman"], "accept"),
+    "V15.empty_file": ("V", "docker_rejects", ["probe4:empty"], "accept"),
+    "V16.yaml_unicode_escape": ("V", "docker_rejects", ["probe4:escapes"], "accept"),
+    "V17.non_string_key": ("V", "docker_rejects", ["probe4:keys"], "accept"),
+    "V19.name_key_twice": ("V", "docker_rejects", ["probe4:dupkey_alias/name_alias.yml"], "accept"),
+    "V18.schema_value": ("V", "docker_rejects", ["probe4:schema/matrix.jsonl", "probe4:schema/cast.jsonl",
+                                                 "probe4:schema/edge.jsonl", "pack:schema"], "accept"),
+    "K1.mapping_key": ("K1", "value", ["probe4:keys"], "location"),
+    "K1.podman_type_reject": ("K1", "podman_rejects", ["probe4:keys", "probe4:name", "probe4:volume_items"], "accept"),
+    "K1.scalar_command": ("K1", "podman_service_error", ["probe4:command"], "service_error"),
+    "K1.command_value": ("K1", "value", ["probe4:command", "probe4:entrypoint"], "command"),
 }
 
 CLASS_TITLES = {
@@ -149,6 +165,8 @@ class Ctx:
         self.notes = []
         self.docker_rejects = False
         self.podman_rejects = False
+        self.both_fail = False      # 0.5.0: a value neither engine reads (no finding, no note)
+        self.both_reject = None     # 0.5.0: why neither engine reads the file (both_engines_reject)
         ds = self.D.get("services") if isinstance(self.D, dict) else None
         self.dsvc = ds if isinstance(ds, dict) else {}
         ps = self.P.get("services") if isinstance(self.P, dict) else None
@@ -254,8 +272,18 @@ def r_duplicate_keys(c):
               facet={"engine": "docker"})
 
 
+def _inactive(c, path):
+    """A service podman-compose leaves out (its profiles are not enabled)."""
+    if len(path) < 2 or path[0] != "services" or not isinstance(c.P.get("services"), dict):
+        return False
+    svc = c.P["services"].get(path[1])
+    return isinstance(svc, dict) and not c.active(path[1], svc)
+
+
 def r_timestamps(c):
     for path, text in c.doc.timestamps:
+        if _inactive(c, path):
+            continue   # 0.5.0: podman-compose does not serialise it (bench/probes4/timestamps/inactive_label.yml)
         c.add("K1.timestamp", path, "reads it as a string", f"fails at load: the date {text!r} cannot be serialised to JSON",
               facet={"engine": "podman"})
 
@@ -425,9 +453,34 @@ def r_commands(c):
         scope = c.pscope(shell, _norm_env(psvc.get("environment")))
         for key in ("command", "entrypoint"):
             d_raw, p_raw = dsvc.get(key), psvc.get(key)
+            path = ("services", str(name), key)
+            if isinstance(d_raw, Timestamp) and isinstance(p_raw, str) and active:
+                # go-yaml reads a timestamp that PyYAML keeps as a string; compose-go drops
+                # the command (probe4: command; FUZZ-AUDIT C-4)
+                if go_time_string(d_raw) is None:
+                    c.undecidable.append(("K1", f"{ptr(path)}: go-yaml reads {str(d_raw)!r} as a timestamp; "
+                                                "what Docker Compose does with it here is not measured"))
+                else:
+                    c.add("K1.command_value", path, "no " + key + " (compose-go drops a timestamp value)",
+                          f"{[p_raw]!r}", service=str(name), facet={"kind2": key, "service": str(name)})
+                continue
+            if key == "entrypoint" and isinstance(d_raw, str) and not isinstance(d_raw, Timestamp) and \
+                    isinstance(p_raw, (bool, int, float)) and active:
+                # podman-compose passes `--entrypoint json.dumps(value)`: NO -> false (probe4: entrypoint)
+                c.add("K1.command_value", path, f"{go_shellwords_safe(d_raw)!r}",
+                      f"--entrypoint {json.dumps(p_raw)} (YAML 1.1 reads it as {py_string(p_raw)})",
+                      service=str(name), facet={"kind2": key, "service": str(name)})
+                continue
+            if isinstance(d_raw, str) and not isinstance(d_raw, Timestamp) and p_raw is not None and \
+                    isinstance(p_raw, (bool, int, float)) and active:
+                # YAML 1.1 reads NO / on / 190:20:30 as a boolean or a number; podman-compose
+                # cannot build the command from it (probe4: command; FUZZ-AUDIT C-4)
+                c.add("K1.scalar_command", path, f"{go_shellwords_safe(d_raw)!r}",
+                      f"cannot create the service (YAML 1.1 reads the {key} as {py_string(p_raw)}, not a string)",
+                      service=str(name), facet={"service": str(name)})
+                continue
             if not isinstance(d_raw, str) or not isinstance(p_raw, str):
                 continue
-            path = ("services", str(name), key)
             refs = _refs(d_raw) | _refs(p_raw)
             if refs & PODMAN_BUILTIN_VARS:
                 c.undecidable.append(("K3", f"{ptr(path)}: refers to variables only podman-compose defines: "
@@ -520,6 +573,13 @@ def r_commands(c):
             else:
                 c.add("K3.service_env_scope", path, dv, pv, service=str(name), facet=dict(facet, kind2=key),
                       condition="when the variable is unset in the environment")
+
+
+def go_shellwords_safe(s):
+    try:
+        return go_shellwords(s)
+    except SplitError:
+        return s
 
 
 def r_interpolation(c):
@@ -704,12 +764,25 @@ def r_typing(c):
             pmm = {str(k): v for k, v in pm.items()}
             for k in sorted(dm, key=str):
                 dv, pv = dm[k], pmm.get(str(k), "<absent>")
-                if pv == "<absent>":
+                if isinstance(pv, str) and pv == "<absent>":
                     continue
+                if isinstance(dv, (dict, list)) or isinstance(pv, (dict, list)):
+                    continue  # Docker Compose rejects such a value (schema: r_schema_values)
                 if isinstance(dv, str) and isinstance(pv, str) and not isinstance(dv, Timestamp):
                     continue
                 if isinstance(dv, Timestamp):
-                    continue  # K1.timestamp covers it (podman cannot load the file)
+                    if isinstance(pv, str):
+                        # go-yaml reads a timestamp that PyYAML keeps as a string, e.g. 2001-1-2
+                        # (FUZZ-AUDIT C-3); a PyYAML date is K1.timestamp (podman cannot load)
+                        path = base + tuple(key.split("/")) + (str(k),)
+                        ds = go_time_string(dv)
+                        if ds is None:
+                            c.undecidable.append(("K1", f"{ptr(path)}: go-yaml reads {str(dv)!r} as a timestamp with a "
+                                                        "time of day; how Docker Compose prints it is not measured"))
+                        elif ds != pv:
+                            c.add("K1.scalar_string", path, ds, pv, service=name,
+                                  facet={"service": name, "map": key, "key": str(k)})
+                    continue
                 if isinstance(dv, float) and (dv != dv or dv in (float("inf"), float("-inf"))):
                     continue  # K1.nonfinite covers it
                 ds, ps = go_string(dv), py_string(pv)
@@ -753,10 +826,12 @@ def _field(c, name, path, dv, pv, key):
 
 # ---- structure (K4 K5 K7 K8 K9 K10 K14 K16 K18 V1 V2 V5 V6) ------------------------------
 def _nets_of(svc):
+    """The networks a service names; None when it names none. An empty list or
+    mapping is the same as none for both engines (FUZZ-AUDIT C-8, probe4: networks)."""
     n = svc.get("networks")
-    if isinstance(n, dict):
+    if isinstance(n, dict) and n:
         return [str(k) for k in n]
-    if isinstance(n, list):
+    if isinstance(n, list) and n:
         return [str(k) for k in n]
     return None
 
@@ -800,6 +875,8 @@ def _int(v, env):
         return None
     if isinstance(v, int):
         return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)   # go-yaml float 1e3 / 3.0: compose-go reads 1000 / 3 (probe4: replicas)
     if isinstance(v, str):
         s, _ = _di(v, env)
         try:
@@ -809,9 +886,40 @@ def _int(v, env):
     return None
 
 
+def _try_int(v):
+    """podman_compose.try_int(v, fallback=1)."""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 1
+
+
 def r_replicas(c):
     if c.pb.get("replicas") == "deploy_replicas_any_mode":
-        return   # 1.3.0 reads deploy.replicas whatever the mode (and never reads scale: K9)
+        # 1.3.0 reads deploy.replicas whatever the mode (and never reads scale: K9), through
+        # try_int of PyYAML's value: `0X1f`, `0o17`, `1e3` are strings for YAML 1.1 and give 1
+        # (FUZZ-AUDIT C-11, probe4: replicas)
+        for name, svc, psvc in c.services():
+            dep = svc.get("deploy")
+            pdep = psvc.get("deploy") if isinstance(psvc, dict) else None
+            if "scale" in svc or not isinstance(dep, dict) or "replicas" not in dep or not isinstance(pdep, dict):
+                continue
+            if dep.get("mode") not in (None, "replicated"):
+                continue
+            n = _int(dep.get("replicas"), c.env)
+            pv = pdep.get("replicas")
+            if n is None or isinstance(pv, (dict, list)):
+                continue
+            if isinstance(pv, str):
+                pv, err = c.pi(pv, c.env)
+                if err:
+                    continue
+            pn = _try_int(pv)
+            if pn != n:
+                c.add("K5.replicas_without_mode", ("services", name, "deploy", "replicas"), f"{n} containers",
+                      f"{pn} container{'s' if pn != 1 else ''} (try_int of the YAML 1.1 value {py_string(pdep.get('replicas'))!r})",
+                      service=name, facet={"service": name, "docker": n, "podman": pn})
+        return
     for name, svc, _ in c.services():
         dep = svc.get("deploy")
         if "scale" in svc or not isinstance(dep, dict) or "replicas" not in dep:
@@ -833,8 +941,8 @@ def r_container_names(c):
     seen = {}
     for name, svc, _ in c.services():
         cn = svc.get("container_name")
-        if cn is None:
-            continue
+        if cn is None or isinstance(cn, (dict, list)):
+            continue   # a mapping or list: both engines reject it (probe4; FUZZ-AUDIT A-3)
         v, _ = _di(str(cn), c.env) if isinstance(cn, str) else (go_string(cn), None)
         seen.setdefault(v, []).append(name)
     for cn, svcs in sorted(seen.items(), key=lambda x: str(x[0])):
@@ -851,7 +959,7 @@ def project_names(c):
     src = "env"
     if not raw:
         n = c.D.get("name")
-        if n not in (None, ""):
+        if n not in (None, "") and not isinstance(n, (dict, list)):
             raw, src = (_di(n, env)[0] if isinstance(n, str) else go_string(n)), "name"
     if not raw:
         raw, src = c.project_dir, "dir"
@@ -866,7 +974,9 @@ def project_names(c):
     if mode == "name_verbatim":
         # 1.3.0: name: (substituted, without COMPOSE_PROJECT_NAME) is used as written and
         # wins over COMPOSE_PROJECT_NAME; only the fallbacks are normalised
-        if n not in (None, ""):
+        if n == "" and c.P.get("name") == "":
+            return d, "", src   # an empty name: is used as it is (probe4: name)
+        if n not in (None, "") and not isinstance(n, (dict, list)):
             pn = c.pi(n, env)[0] if isinstance(n, str) else py_string(n)
             if pn:
                 return d, pn, src
@@ -875,8 +985,40 @@ def project_names(c):
     return d, p, src
 
 
+def _podman_name_fate(c):
+    """What podman-compose does with a `name:` that PyYAML reads as another type than
+    go-yaml (YAML 1.1: off, on, 190:20:30; probe4: name). -> None when the types agree,
+    "fallback" (it uses the directory name instead) or "rejects"."""
+    n, pn = c.D.get("name"), c.P.get("name") if isinstance(c.P, dict) else None
+    if not isinstance(n, str) or isinstance(pn, str) or "name" not in c.P:
+        return None
+    if c.pb.get("project_name") == "name_verbatim":
+        return "rejects" if pn is not None else "fallback"   # 1.3.0: "..." + name (TypeError)
+    if c.env.get("COMPOSE_PROJECT_NAME"):
+        return None                                           # 1.5.0 / 1.6.0 read the environment first
+    return "fallback" if not pn else "rejects"                # a false value falls back; re.sub(...) fails
+
+
 def r_project_name(c):
     n = c.D.get("name")
+    if isinstance(n, (dict, list)):
+        c.notes.append("name: is a mapping or a list; neither engine reads the file")
+        return
+    if "name" in c.D and not isinstance(n, str):
+        return   # Docker Compose rejects a name that is not a string (schema; r_schema_values)
+    fate = _podman_name_fate(c)
+    if fate == "rejects":
+        c.add("K1.podman_type_reject", ("name",), f"reads it as the string {n!r}",
+              f"rejects (YAML 1.1 reads it as {py_string(c.P.get('name'))}, which cannot be a project name)",
+              facet={"engine": "podman"})
+        return
+    if fate == "fallback":
+        d = project_names(c)[0]
+        p = re.sub(r"[^-_a-z0-9]", "", c.project_dir.lower())
+        if d != p:
+            c.add("K8.project_name", ("name",), d, f"{p} (YAML 1.1 reads name: as {py_string(c.P.get('name'))}; "
+                  "the directory name is used instead)", facet={"docker": d, "podman": p})
+        return
     if c.pb.get("project_name") == "uninterpolated_name" and isinstance(n, str) and "$" in n \
             and not c.env.get("COMPOSE_PROJECT_NAME") and _di(n, c.env)[0] == "":
         # Docker Compose rejects the empty name (an unset variable); 1.5.0 normalises
@@ -885,7 +1027,9 @@ def r_project_name(c):
         return
     d, p, src = project_names(c)
     if d != p:
-        c.add("K8.project_name", ("name",) if src == "name" else (), d, p or "(empty: rejected)",
+        shown = p or ("'' (the empty name is used as it is)" if c.pb.get("project_name") == "name_verbatim"
+                      else "(empty: rejected)")
+        c.add("K8.project_name", ("name",) if src == "name" else (), d, shown,
               facet={"docker": d, "podman": p})
 
 
@@ -994,19 +1138,33 @@ def r_image_or_build(c):
 
 def r_anonymous_volumes(c):
     d, p, _ = project_names(c)
-    for name, svc, _ in c.services():
+    for name, svc, psvc in c.services():
         vols = svc.get("volumes")
         if not isinstance(vols, list):
             continue
+        pvols = psvc.get("volumes") if isinstance(psvc, dict) else None
         for i, v in enumerate(vols):
             target = None
+            if isinstance(pvols, list) and len(pvols) == len(vols) and isinstance(v, str) and not isinstance(pvols[i], str):
+                continue   # podman-compose cannot read the item (K1.podman_type_reject)
+            if isinstance(v, Timestamp):
+                continue   # Docker Compose rejects a timestamp here (r_schema_values)
             if isinstance(v, str):
                 vv, _ = _di(v, c.env)
-                if vv and ":" not in vv and vv.startswith("/"):
+                # one section only: Docker Compose makes an anonymous volume whatever the
+                # target looks like, `data` and `./data` included (FUZZ-AUDIT C-9, probe4: volumes)
+                if vv and ":" not in vv:
                     target = vv
             elif isinstance(v, dict) and v.get("type") == "volume" and "source" in v and not v.get("source") \
                     and isinstance(v.get("target"), str):
                 target = v["target"]
+            if target and not target.startswith("/") and posixpath.normpath(target) != target:
+                # compose-go cleans the target (./data -> data); podman-compose keeps it (probe4: volumes)
+                c.add("K13.short_volume_target", ("services", name, "volumes", i),
+                      f"source None → target {posixpath.normpath(target)!r} (anonymous volume)",
+                      f"source None → target {target!r} (named volume {p}_{name}_…)", service=name,
+                      facet={"service": name, "target": posixpath.normpath(target)})
+                continue
             if target:
                 h = hashlib.sha256(target.encode("utf-8")).hexdigest()
                 c.add("K18.anonymous_volume", ("services", name, "volumes", i), "anonymous volume (removed by down -v)",
@@ -1118,14 +1276,27 @@ def _norm_path(p):
 
 def r_mounts(c):
     """K12 duplicate targets, K13 short-syntax parsing, K18 long-form anonymous volume."""
-    for name, svc, _ in c.services():
+    for name, svc, psvc in c.services():
         vols = svc.get("volumes")
         if not isinstance(vols, list):
             continue
         base = ("services", name, "volumes")
         targets = {}
         rejected = False
+        pvols = psvc.get("volumes") if isinstance(psvc, dict) else None
         for i, v in enumerate(vols):
+            pv = pvols[i] if isinstance(pvols, list) and len(pvols) == len(vols) else v
+            if isinstance(v, str) and not isinstance(v, Timestamp) and isinstance(pv, (bool, int, float)) \
+                    and ":" not in v:
+                # YAML 1.1 reads `off` as a boolean: `argument of type 'bool' is not iterable`
+                # (probe4: volume_items; FUZZ-AUDIT C-4). Docker Compose reads the string.
+                c.add("K1.podman_type_reject", base + (i,), f"reads it as the volume {v!r}",
+                      f"rejects (YAML 1.1 reads it as {py_string(pv)}; TypeError)", service=name,
+                      facet={"engine": "podman"})
+                rejected = True
+                continue
+            if isinstance(v, str) and not isinstance(pv, str):
+                continue   # both engines fail on it or Docker Compose rejects it (r_schema_values)
             if isinstance(v, dict):
                 if v.get("type") == "volume" and "source" not in v and isinstance(v.get("target"), str):
                     c.add("K18.long_anonymous_volume", base + (i,), "reads it as an anonymous volume",
@@ -1148,6 +1319,7 @@ def r_mounts(c):
             dsrc, dtgt, derr = docker_parse_volume(s)
             psrc, ptgt, perr = podman_parse_volume(s)
             if derr and perr:
+                c.both_fail = True
                 continue
             if derr:
                 c.add("K13.docker_mount_parse", base + (i,), f"rejects ({derr})", f"reads it as {psrc}:{ptgt}",
@@ -1254,6 +1426,12 @@ def r_env_empty_fields(c):
             if isinstance(v, str) and "$" in v and _di(v, c.env)[0] == "":
                 c.undecidable.append(("*", f"environment-dependent: services/{name}/{k} becomes empty through an unset variable; "
                                            "Docker Compose rejects it at load"))
+        vols = svc.get("volumes")
+        for i, v in enumerate(vols if isinstance(vols, list) else []):
+            # 0.5.0 (fuzz): "invalid empty volume spec" (bench/probes4/volumes/env_empty.yml)
+            if isinstance(v, str) and "$" in v and _di(v, c.env)[0] == "":
+                c.undecidable.append(("*", f"environment-dependent: services/{name}/volumes/{i} becomes empty through an "
+                                           "unset variable; Docker Compose rejects it at load"))
 
 
 # ---- Phase 3: rules that fire only for an older release's pack ------------------------
@@ -1303,8 +1481,7 @@ def r_mapping_keys(c):
                     scope = c.pscope(c.env, penv)
                 pk, err = c.pi(k, scope)
                 if err:
-                    c.notes.append(f"services/{name}/{key}: interpolating key {k!r} fails in podman-compose ({err})")
-                    continue
+                    continue   # r_key_interpolation_errors
                 if pk == k:
                     continue
                 c.add("V12.mapping_key_interpolated", ("services", name, key, k),
@@ -1358,6 +1535,387 @@ def r_dotenv_profiles(c):
                   service=str(name), facet={"service": str(name)})
 
 
+# ---- 0.5.0: rules for the defects of the adversarial fuzz audit (FUZZ-AUDIT.md) -------
+# The podman-side facts below were measured with the pinned releases (bench/probes4,
+# bench/run_probes4.py). Packs are frozen, so the per-release facts live here, keyed by
+# the pack's version.
+def _pver(c):
+    return c.ppack.get("version")
+
+
+def r_depth(c):
+    """A-2: PyYAML composes recursively; podman-compose fails from node depth 330."""
+    d = c.doc.depth
+    if DEPTH_UNSURE <= d < DEPTH_REJECT:
+        c.undecidable.append(("*", f"nesting depth {d}: close to the depth at which podman-compose fails at load "
+                                   f"(RecursionError from {PODMAN_DEPTH_FAIL}; the exact limit depends on how "
+                                   "podman-compose is started)"))
+    elif d >= DEPTH_REJECT:
+        c.add("V13.podman_nesting_depth", (), "reads it (go-yaml reads up to depth 10000)",
+              f"rejects (RecursionError: nesting depth {d}; PyYAML fails from {PODMAN_DEPTH_FAIL})",
+              facet={"engine": "podman"})
+
+
+def _podman_key_fate(c, parent, pv):
+    """podman-compose with a key go-yaml does not read as a string (probe4: keys).
+    -> "reads", "rejects" or None (not measured)."""
+    is_date = isinstance(pv, (datetime.date, datetime.datetime))
+    if isinstance(pv, str):
+        if len(parent) == 3 and parent[0] == "services" and parent[2] == "networks" \
+                and pv not in set(map(str, c.P.get("networks") or {})) and pv != "default":
+            return "rejects"                  # "missing networks: 2001-1-2" (probe4: keys/svcnets__date1)
+        return "reads"                        # e.g. 2001-1-2: a timestamp for go-yaml only
+    if parent == ("services",):
+        return "rejects"                      # "sequence item 1: expected str instance" / "+ name"
+    if len(parent) == 3 and parent[0] == "services" and parent[2] == "networks":
+        return None
+    if parent == ("networks",):
+        if pv is None and _pver(c) == "1.3.0":   # 1.3.0 reads ~ when a service uses it, fails when not
+            used = any(isinstance(sv, dict) and (None in (sv.get("networks") or []))
+                       for sv in (c.P.get("services") or {}).values()) if isinstance(c.P.get("services"), dict) else False
+            return "reads" if used else "rejects"
+        if pv is None or is_date:
+            return "rejects"
+        return "reads" if _pver(c) == "1.3.0" else "rejects"
+    if is_date:                               # the config hash: json.dumps(keys must be str ...)
+        if _pver(c) == "1.6.0":
+            return "reads"
+        if _pver(c) == "1.5.0" and len(parent) == 4 and parent[0] == "services" and parent[2:] == ("build", "args"):
+            return "reads"
+        return "rejects"
+    return "reads"
+
+
+def r_nonstring_keys(c):
+    """B-3, C-5: go-yaml reads keys such as 1, true, ~, 1.5, -0, 2001-12-14 as non-strings and
+    compose-go rejects them anywhere in the file ("non-string key in ...")."""
+    for path, line, text, dv, pv in c.doc.nonstr_keys:
+        parent = path[:-1]
+        where = ".".join(str(x) for x in parent) or "the top level"
+        fate = _podman_key_fate(c, parent, pv)
+        if fate == "reads":
+            c.add("V17.non_string_key", path, f"rejects (non-string key {text} in {where})",
+                  f"reads it (the key becomes {py_string(pv)!r})", facet={"engine": "docker"})
+        elif fate == "rejects":
+            c.notes.append(f"{ptr(path)}: neither engine reads the key {text} (Docker Compose: non-string key; "
+                           "podman-compose fails)")
+            c.both_reject = c.both_reject or f"{ptr(path)}: non-string key {text}"
+        else:
+            c.undecidable.append(("V", f"{ptr(path)}: Docker Compose rejects the non-string key {text}; "
+                                       "what podman-compose does with it here is not measured"))
+
+
+KEY_TYPED_UNMEASURED = ("annotations", "sysctls", "extra_hosts", "storage_opt", "ulimits")
+
+
+def r_key_typing(c):
+    """C-4: a key go-yaml reads as a string and YAML 1.1 reads as another type (no -> False,
+    1:20 -> 80)."""
+    active = {n for n, _, _ in c.services()}
+    for path, line, text, pv in c.doc.typed_keys:
+        if not isinstance(pv, (bool, int, float, datetime.date)) and pv is not None:
+            continue
+        parent = path[:-1]
+        if any(isinstance(x, str) and x.startswith("x-") for x in path):
+            continue   # extension fields: neither engine reads them (x-podman's own keys are strings)
+        shown = py_string(pv)
+        if parent == ("services",):
+            c.add("K1.podman_type_reject", path, f"reads the service {text!r}",
+                  f"rejects (YAML 1.1 reads the service name as {shown})", service=str(text), facet={"engine": "podman"})
+        elif parent == ("networks",):
+            if _pver(c) == "1.3.0":
+                c.undecidable.append(("K1", f"{ptr(path)}: YAML 1.1 reads the network name {text!r} as {shown}; "
+                                            "what podman-compose 1.3.0 does with it is not measured"))
+            else:
+                c.add("K1.podman_type_reject", path, f"reads the network {text!r}",
+                      f"rejects (YAML 1.1 reads the network name as {shown})", facet={"engine": "podman"})
+        elif parent[:1] in (("volumes",), ("secrets",), ("configs",)) and len(parent) == 1:
+            c.undecidable.append(("K1", f"{ptr(path)}: YAML 1.1 reads the name {text!r} as {shown}; "
+                                        "what podman-compose does with it is not measured"))
+        elif len(parent) == 3 and parent[0] == "services" and parent[1] in active \
+                and parent[2] in ("environment", "labels"):
+            c.add("K1.mapping_key", path, f"key {text!r}", f"key {shown!r} (YAML 1.1 reads {text!r} as {shown})",
+                  service=parent[1], facet={"kind2": "env" if parent[2] == "environment" else "label", "key": text,
+                                            "alt_keys": [shown], "service": parent[1]})
+        elif len(parent) >= 3 and parent[0] == "services" and parent[1] in active and \
+                (parent[2] in KEY_TYPED_UNMEASURED or parent[2:] == ("build", "args")):
+            c.undecidable.append(("K1", f"{ptr(path)}: YAML 1.1 reads the key {text!r} as {shown}; "
+                                        "what podman-compose passes on for it here is not measured"))
+
+
+def r_empty_file(c):
+    """C-6: compose-go rejects a file with nothing but version (and an empty include)."""
+    rest = [k for k in c.D if str(k) not in ("version", "include")]
+    inc = c.D.get("include")
+    if rest or inc:
+        return
+    c.add("V15.empty_file", (), "rejects (empty compose file)", "reads it as zero services", facet={"engine": "docker"})
+
+
+def r_unicode_escapes(c):
+    """C-10: go-yaml rejects \\u escapes in the surrogate range; PyYAML keeps them."""
+    for path, line in c.doc.bad_escapes[:1]:
+        c.add("V16.yaml_unicode_escape", path, "rejects (YAML: found invalid Unicode character escape code)",
+              "reads it (keeps the lone surrogate)", facet={"engine": "docker"})
+
+
+def r_x_podman(c):
+    """C-4: podman-compose reads x-podman with .items() / .get() (probe4: x_podman)."""
+    if not isinstance(c.P, dict) or "x-podman" not in c.P:
+        return
+    xp = c.P.get("x-podman")
+    if isinstance(xp, dict):
+        return
+    c.add("V14.x_podman_type", ("x-podman",), "reads it (an extension field)",
+          f"rejects (x-podman is {type(xp).__name__ if xp is not None else 'null'}, not a mapping: AttributeError)",
+          facet={"engine": "podman"})
+
+
+def r_key_interpolation_errors(c):
+    """C-7: podman-compose 1.5.0 / 1.6.0 interpolate every mapping key (rec_subs);
+    Docker Compose interpolates none. A key podman cannot interpolate fails the file."""
+    if c.pb.get("mapping_keys") == "not_interpolated":
+        return
+    seen = set()
+
+    def walk(node, path, scope):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(k, str) and "$" in k and not (_refs(k) & PODMAN_BUILTIN_VARS):
+                    _, err = c.pi(k, scope)
+                    if err and ptr(path) not in seen:
+                        seen.add(ptr(path))
+                        req = "required variable" in err
+                        c.add("V12.mapping_key_interpolation_reject", path + (k,), f"reads the key {k!r} as written",
+                              f"rejects ({err[8:]})", facet={"engine": "podman"},
+                              condition="when the variable is unset in the environment" if req else None)
+                walk(v, path + (str(k),), scope)
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, path + (i,), scope)
+
+    for k, v in c.D.items():
+        if k == "services" and isinstance(v, dict):
+            for name, svc in v.items():
+                psvc = c.psvc.get(str(name))
+                scope = c.pscope(c.env, _norm_env(psvc.get("environment"))) if isinstance(psvc, dict) else c.env
+                walk({name: svc} if isinstance(name, str) else {}, ("services",), scope)
+        else:
+            walk({k: v}, (), c.env)
+
+
+def _lookup(tree, path):
+    for k in path:
+        if isinstance(tree, dict):
+            if k in tree:
+                tree = tree[k]
+                continue
+            hit = [x for x in tree if str(x) == str(k)]
+            if len(hit) != 1:
+                return SCHEMA.Unsure
+            tree = tree[hit[0]]
+        elif isinstance(tree, list) and isinstance(k, int) and k < len(tree):
+            tree = tree[k]
+        else:
+            return SCHEMA.Unsure
+    return tree
+
+
+def _service_networks(c):
+    for name, svc in c.dsvc.items():
+        if not isinstance(svc, dict):
+            continue
+        nets = svc.get("networks")
+        if isinstance(nets, list):
+            yield from (n for n in nets if isinstance(n, str))
+        elif isinstance(nets, dict):
+            yield from (str(n) for n in nets)
+
+
+def _undefined_networks(c):
+    top = c.D.get("networks") if isinstance(c.D, dict) else None
+    names = set(map(str, top)) if isinstance(top, dict) else set()
+    return sorted({n for n in _service_networks(c) if n != "default" and n not in names and "$" not in n})
+
+
+def _referenced(c, top, name):
+    name = str(name)
+    if top == "networks":
+        return name in set(_service_networks(c))
+    for _, svc in c.dsvc.items():
+        vols = svc.get("volumes") if isinstance(svc, dict) else None
+        for v in vols if isinstance(vols, list) else []:
+            if isinstance(v, str) and v.split(":")[0] == name:
+                return True
+            if isinstance(v, dict) and str(v.get("source")) == name:
+                return True
+    return False
+
+
+def r_name_key_twice(c):
+    """A top-level `name` set twice through an alias: the docker CLI reads the project name
+    into a struct first and fails ("field name already set in type cli.named"); podman-compose
+    keeps the last value (bench/probes4/dupkey_alias/name_alias.yml)."""
+    for path, line in c.doc.alias_dups:
+        if path == ("name",):
+            c.add("V19.name_key_twice", path, "rejects (name is set twice: field name already set)",
+                  "reads the last value", facet={"engine": "docker"})
+
+
+def r_schema_values(c):
+    """C-5: Docker Compose's own checks of values: the cast of some strings, the compose-spec
+    schema and the conversion to compose-go's types (composescope/schema.py). podman-compose
+    reads most such values; what it does is the measured matrix (bench/probes4/schema)."""
+    if any(f["effect"] == "docker_rejects" and not f.get("condition") for f in c.findings):
+        return   # Docker Compose already rejects the file at an earlier step
+    if c.both_reject or c.both_fail or any("neither engine" in n or "both engines fail" in n for n in c.notes):
+        return
+    if _undefined_networks(c):
+        return   # both engines reject a service network that is not defined (schema matrix: networks|list_str)
+    res = SCHEMA.docker_errors(c.D, c.env, c.dpack["schema"]["sha256"])
+    if res is None:
+        return
+    errs, unsure, canon_of = res
+    # a value with an unset variable in it: its content is unknown; its type is not (a string
+    # stays a string unless compose-go casts it)
+    keep = [e for e in errs if not any(e["path"][:len(u)] == u for u in unsure)
+            or (e.get("kind") == "type" and isinstance(_lookup(c.D, e["path"]), str)
+                and SCHEMA.cast_kind(e["path"]) is None)]
+    env_errs = sorted((e for e in errs if e not in keep), key=lambda e: _path_key(e["path"]))
+    errs = keep
+    if env_errs and not errs:
+        # as EMPTY_REJECT_FIELDS: the value Docker Compose rejects comes from an unset variable
+        e = env_errs[0]
+        c.undecidable.append(("*", f"environment-dependent: {ptr(e['path'])} gets its value from an unset "
+                                   f"variable; Docker Compose rejects that value at load ({e['msg']})"))
+        return
+    if not errs:
+        return
+    seen, uniq = set(), []
+    for e in sorted(errs, key=lambda e: _path_key(e["path"])):   # same answer whatever the order of services
+        if e["path"] not in seen:
+            seen.add(e["path"])
+            uniq.append(e)
+    t = SCHEMA.table()
+    measured = set(t["measured"])
+    ver = _pver(c)
+    fates = []
+    for e in uniq:
+        canon = ".".join(e.get("canon") or ())
+        if e.get("kind") == "unknown_key":
+            fates.append("reads")   # as V7: podman-compose does not look at keys it does not know
+            continue
+        pv = _lookup(c.P, e["path"])
+        dv = _lookup(c.D, e["path"])
+        if pv is SCHEMA.Unsure:
+            fates.append("?")
+            continue
+        p = e["path"]
+        if len(p) == 2 and p[0] in ("volumes", "networks") and not isinstance(pv, dict) and _referenced(c, p[0], p[1]):
+            # podman-compose reads a used definition with .get(); "" and [] read as none
+            # (bench/probes4/schema/refdef.jsonl)
+            fates.append("rej" if pv else "reads")
+            continue
+        if isinstance(pv, (datetime.date, datetime.datetime)):
+            # podman-compose fails at load on a date (K1.timestamp), unless the service is left out
+            # by its profiles (bench/probes4/timestamps/inactive_*.yml)
+            fates.append("reads" if _inactive(c, p) else "rej")
+            continue
+        sh = "date1" if isinstance(dv, Timestamp) and isinstance(pv, str) else SCHEMA.shape(pv)
+        if sh is None or canon not in measured:
+            fates.append("?")
+            continue
+        fate = {"rej": "rej", "?": "?"}.get(t["podman"].get(f"{canon}|{sh}", {}).get(ver), "reads")
+        if fate == "rej" and _inactive(c, p):
+            fate = "?"   # measured on an enabled service only
+        fates.append(fate)
+    first = uniq[0]
+    where = ptr(first["path"])
+    if "rej" in fates:
+        c.notes.append(f"{where}: neither engine reads the file (Docker Compose: {first['msg']}; podman-compose fails "
+                       "on a value here too)")
+        c.both_reject = c.both_reject or f"{where}: {first['msg']}"
+        return
+    if "?" in fates:
+        bad = uniq[fates.index("?")]
+        c.undecidable.append(("V", f"{ptr(bad['path'])}: Docker Compose rejects the value ({bad['msg']}); "
+                                   "what podman-compose does with it is not measured"))
+        return
+    if c.podman_rejects:
+        c.notes.append(f"{where}: Docker Compose rejects the file as well ({first['msg']})")
+        c.both_reject = c.both_reject or f"{where}: {first['msg']}"
+        return
+    for e in uniq[:5]:
+        svc = e["path"][1] if len(e["path"]) > 1 and e["path"][0] == "services" else None
+        c.add("V18.schema_value", e["path"], f"rejects ({ptr(e['path'])}: {e['msg']})", "reads the file",
+              service=str(svc) if svc is not None else None, facet={"engine": "docker"})
+
+
+def r_podman_typed_values(c):
+    """C-4, the remaining values: a plain scalar go-yaml reads as a string and YAML 1.1 as a
+    boolean, a number or null, at a location where the schema matrix measured that
+    podman-compose fails on that type (e.g. a labels list item 1.0e+999 -> inf:
+    'float' object has no attribute 'split'). Other rules own commands, keys, names, volumes."""
+    if c.podman_rejects or c.docker_rejects or c.both_fail:
+        return
+    canon_of = SCHEMA.canon_map(c.D, c.env, c.dpack["schema"]["sha256"])
+    if not canon_of:
+        return
+    t = SCHEMA.table()
+    measured, ver = set(t["measured"]), _pver(c)
+    owned = {f["path"] for f in c.findings}
+    for path in sorted(canon_of, key=lambda p: [str(x) for x in p]):
+        canon = canon_of[path]
+        if len(path) < 3 or path[0] != "services" or any(isinstance(x, str) and x.startswith("x-") for x in path):
+            continue
+        if _inactive(c, path):
+            continue   # measured on an enabled service only
+        if canon[2:3] in (("command",), ("entrypoint",), ("volumes",), ("environment",)) or ptr(path) in owned:
+            continue
+        dv, pv = _lookup(c.D, path), _lookup(c.P, path)
+        if not isinstance(dv, str) or isinstance(dv, Timestamp) or pv is SCHEMA.Unsure or isinstance(pv, str) \
+                or not isinstance(pv, (bool, int, float)) and pv is not None:
+            continue
+        loc = ".".join(canon)
+        sh = SCHEMA.shape(pv)
+        if loc in measured and t["podman"].get(f"{loc}|{sh}", {}).get(ver) == "rej" \
+                and f"{loc}|str" not in t["podman"]:
+            c.add("K1.podman_type_reject", path, f"reads it as the string {str(dv)!r}",
+                  f"rejects (YAML 1.1 reads it as {py_string(pv)})", service=str(path[1]),
+                  facet={"engine": "podman"})
+            return
+
+
+# 0.5.0 rules (FUZZ-AUDIT fixes). A file one of them shows both engines reject has no
+# difference to report, whatever else the other rules found (plan: "both reject -> no
+# difference with a note"). Files where only older rules meet keep their 0.4.0 answers.
+NEW_REJECT_RULES = {"V12.mapping_key_interpolation_reject", "V13.podman_nesting_depth", "V14.x_podman_type",
+                    "V15.empty_file", "V16.yaml_unicode_escape", "V17.non_string_key", "V18.schema_value",
+                    "V19.name_key_twice", "K1.podman_type_reject"}
+
+
+def _path_key(p):
+    return [(0, x, "") if isinstance(x, int) else (1, 0, str(x)) for x in p]
+
+
+def both_engines_reject(c):
+    sure = sorted((f for f in c.findings if f["effect"] in ("docker_rejects", "podman_rejects")
+                   and not f.get("condition")), key=lambda f: (f["path"], f["rule"]))
+    d = [f for f in sure if f["effect"] == "docker_rejects"]
+    p = [f for f in sure if f["effect"] == "podman_rejects"]
+    why = c.both_reject
+    if why is None and d and p and any(f["rule"] in NEW_REJECT_RULES for f in d + p):
+        why = f"{d[0]['path']}: {d[0]['engines'][D_ID]}; {p[0]['path']}: {p[0]['engines'][c.p_id]}"
+    if why is None:
+        return
+    dropped = len(c.findings) + len([u for u in c.undecidable if u[0] != "*"])
+    if dropped:
+        c.notes.append("neither engine reads the file (" + why + "); "
+                       f"{dropped} other finding(s) or open question(s) withdrawn")
+    c.findings = []
+    c.undecidable = [u for u in c.undecidable if u[0] == "*"]
+
+
 ALL_RULES = [
     r_duplicate_keys, r_timestamps, r_nonfinite, r_top_level, r_schema_keys, r_include,
     r_external_files, r_interpolation, r_env_dependent_invalid, r_typing, r_networks, r_replicas,
@@ -1365,4 +1923,7 @@ ALL_RULES = [
     r_image_or_build, r_anonymous_volumes, r_healthcheck, r_env_secrets,
     r_commands, r_mounts, r_external_networks, r_name_patterns, r_undefined_refs, r_env_empty_fields,
     r_mapping_keys, r_env_passthrough, r_dotenv_profiles,
+    # 0.5.0
+    r_depth, r_nonstring_keys, r_key_typing, r_empty_file, r_unicode_escapes, r_x_podman,
+    r_key_interpolation_errors, r_name_key_twice, r_schema_values, r_podman_typed_values,
 ]

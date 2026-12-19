@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+    depends_on:
+      2001-12-14: {condition: service_started}

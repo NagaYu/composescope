@@ -1,0 +1,6 @@
+services:
+  a:
+    image: busybox
+  b:
+    image: 2001-12-14
+    profiles: [p]

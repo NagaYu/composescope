@@ -1,0 +1,4 @@
+name: 0
+services:
+  app:
+    image: busybox

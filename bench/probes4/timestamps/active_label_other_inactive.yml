@@ -1,0 +1,7 @@
+services:
+  a:
+    image: busybox
+    profiles: [p]
+  b:
+    image: alpine
+    labels: {L: 2001-12-14}

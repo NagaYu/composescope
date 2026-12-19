@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+    x-foo:
+      2001-1-2: a

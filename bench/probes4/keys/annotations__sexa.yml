@@ -1,0 +1,5 @@
+services:
+  app:
+    image: busybox
+    annotations:
+      1:20: x

@@ -1,0 +1,6 @@
+services:
+  app:
+    image: busybox
+    networks: [2001-1-2]
+networks:
+  2001-1-2: {}

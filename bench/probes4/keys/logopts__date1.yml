@@ -1,0 +1,6 @@
+services:
+  app:
+    image: busybox
+    logging:
+      options:
+        2001-1-2: x
